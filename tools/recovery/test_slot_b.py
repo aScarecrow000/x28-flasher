@@ -51,6 +51,16 @@ class TailTests(unittest.TestCase):
         self.assertLessEqual(head[1] + head[2], spec.addr)
         self.assertEqual(spec.guards, spec.restore_guards)
 
+    def test_boot_a_is_guarded_over_its_image_extent_only(self):
+        spec = b.rootfs_b_tail_spec('f' * 64, '1' * 64, PINS['rootfs_a'], PINS)
+        boot_a = next(g for g in spec.guards if g[0] == 'boot_a')
+        self.assertEqual(boot_a, ('boot_a', 0x11500000, b.BOOT_A_HEAD, b.BOOT_A_HEAD_SHA))
+        self.assertGreaterEqual(b.BOOT_A_HEAD, 0x8b5000)  # the whole stock boot image
+        self.assertLess(b.BOOT_A_HEAD, 0x1600000)  # clear of the page the DA cannot read on the first owner unit
+        boot_b = next(g for g in spec.guards if g[0] == 'boot_b')
+        self.assertEqual(boot_b[2:], (0x2000000, s.BOOT_SHA))  # boot_b (the live slot's kernel) stays whole
+        self.assertEqual({g[0] for g in spec.guards}, {g[0] for g in s.common_guards(PINS)} | {'rootfs_a', 'misc'})
+
     def test_same_candidate_hash_is_refused(self):
         with self.assertRaises(ValueError):
             b.rootfs_b_tail_spec('1' * 64, '1' * 64, 'a' * 64, PINS)
