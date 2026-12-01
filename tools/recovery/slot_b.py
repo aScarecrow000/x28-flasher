@@ -10,7 +10,7 @@ import slot_session as session
 from slot_session import ROOTFS_B_HEAD, Spec, common_guards
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'build'))
-from stock_access import PEB, ROOTFS_DATA, parse
+from stock_access import LAYOUT, PEB, ROOTFS_DATA, parse
 
 ROOTFS_B_ADDR, ROOTFS_B_SIZE = 0x1fc00000, 0x4000000
 TAIL_ADDR, TAIL_SIZE = ROOTFS_B_ADDR + ROOTFS_B_HEAD, ROOTFS_B_SIZE - ROOTFS_B_HEAD
@@ -29,11 +29,18 @@ def validate_tail(original, candidate):
         raise ValueError('rootfs_b tail candidate must be a different 32 MiB image')
     mapped = {}
     for index, ec, vol, lnum, _ in parse(candidate):
+        block = slice(index * PEB, (index + 1) * PEB)
+        # The volume table copies sit in the tail on some units (PEB 143/144 on one): allowed only byte-identical, never changed.
+        if vol == LAYOUT and candidate[block] == original[block]:
+            continue
         if vol not in (None, ROOTFS_DATA):
             raise ValueError('rootfs_b tail candidate contains a block that is not rootfs_data')
         if vol is not None:
+            if lnum in mapped:
+                raise ValueError('rootfs_b tail candidate maps one LEB twice')
             mapped[lnum] = candidate[index * PEB + ec[2]:index * PEB + ec[2] + 4]
-    if mapped.get(0) != UBIFS_MAGIC or sorted(mapped) != list(range(len(mapped))):
+    # Gaps are fine: stock_access.splice leaves out the all-0xFF LEBs of the new UBIFS image, and UBI reads an unmapped LEB as erased.
+    if mapped.get(0) != UBIFS_MAGIC:
         raise ValueError('rootfs_b tail candidate is not a UBIFS volume starting at LEB 0')
 
 

@@ -41,6 +41,27 @@ class TailTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             b.validate_tail(tail(), tail(bytes(other)))
 
+    def test_unmapped_lebs_are_allowed_but_not_a_leb_twice(self):
+        b.validate_tail(tail(), tail(block(0), block(3, b'\0' * 4), block(7, b'\0' * 4)))  # splice drops all-0xFF LEBs
+        with self.assertRaises(ValueError):
+            b.validate_tail(tail(), tail(block(0), block(2, b'\0' * 4), block(2, b'\0' * 4)))
+
+    def test_unchanged_volume_table_copies_in_the_tail_are_kept(self):
+        import stock_access
+        import struct
+        layout = bytearray(block(0))
+        layout[4096 + 8:4096 + 12] = struct.pack('>I', stock_access.LAYOUT)  # vol_id
+        layout[4156:4160] = struct.pack('>I', stock_access.crc(bytes(layout[4096:4156])))
+        layout = bytes(layout)
+        old = tail(block(0), layout)
+        b.validate_tail(old, tail(block(0), layout, block(1, b'\0' * 4)))
+        with self.assertRaises(ValueError):  # a volume table copy that is new or moved
+            b.validate_tail(old, tail(block(0), b'\xff' * PEB, layout))
+        changed = bytearray(layout)
+        changed[PEB - 1] = 0
+        with self.assertRaises(ValueError):  # or changed
+            b.validate_tail(old, tail(block(0), bytes(changed)))
+
     def test_spec_writes_the_tail_and_guards_the_rest(self):
         spec = b.rootfs_b_tail_spec('f' * 64, '1' * 64, PINS['rootfs_a'], PINS)
         self.assertEqual((spec.addr, spec.size), (0x21c00000, 0x2000000))
